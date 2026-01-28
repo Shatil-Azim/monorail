@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Dhaka Monorail | Pro Control Center</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root { --accent: #00ffcc; --bg: rgba(15, 15, 15, 0.95); }
+        body { margin: 0; background: #000; font-family: 'Segoe UI', sans-serif; overflow: hidden; color: white; }
+        #map { height: 100vh; width: 100vw; }
+
+        /* Left Dashboard */
+        .dashboard {
+            position: absolute; top: 20px; left: 20px; z-index: 1000;
+            background: var(--bg); padding: 20px; border-radius: 12px; 
+            border: 1px solid #333; width: 280px; backdrop-filter: blur(10px);
+        }
+
+        /* Right side board */
+        .activity-log {
+            position: absolute; top: 20px; right: 20px; z-index: 1000;
+            background: var(--bg); padding: 15px; border-radius: 12px;
+            border: 1px solid #333; width: 280px; height: 520px;
+            display: flex; flex-direction: column;
+        }
+
+        .log-container {
+            flex-grow: 1; overflow-y: auto; overflow-x: hidden;
+            font-size: 12px; font-family: 'Courier New', monospace;
+            margin-top: 10px; border-top: 1px solid #222; padding-top: 10px;
+            word-wrap: break-word;
+        }
+
+        /* Presentation Popup Styling */
+        .leaflet-popup-content-wrapper { 
+            background: #000 !important; 
+            color: #fff !important; 
+            border-width: 3px !important; 
+            border-style: solid !important;
+            border-radius: 8px !important;
+            font-size: 14px;
+            text-align: center;
+        }
+        .leaflet-popup-tip { background: transparent !important; }
+
+        .line-stat { 
+            margin-bottom: 8px; padding: 10px; border-radius: 8px; 
+            font-size: 12px; background: rgba(255,255,255,0.03);
+            border-left: 4px solid transparent;
+        }
+
+        .button {
+            width: 100%; padding: 12px; background: var(--accent);
+            border: none; cursor: pointer; font-weight: 800;
+            border-radius: 6px; font-size: 12px; color: #000;
+            text-transform: uppercase; margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="dashboard">
+    <h3 style="margin:0; color:var(--accent); font-size:14px; letter-spacing:1px;">TRANSIT CONTROL</h3>
+    <div id="stats" style="margin-top:15px;"></div>
+    <div style="margin-top:15px; font-size:11px;">
+        <label>System Throttle (Visual Only)</label>
+        <input type="range" id="speedSlider" min="40" max="100" step="5" value="60">
+    </div>
+    <button id="toggleBtn" class="button">SYSTEM INITIALIZING...</button>
+</div>
+
+<div class="activity-log">
+    <h3 style="margin:0; color:var(--accent); font-size:12px; letter-spacing:1px;">LIVE VELOCITY FEED (30km/h)</h3>
+    <div id="log" class="log-container"></div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const network = [
+    { 
+        name: "Line 1-1", color: "#9c27b0", 
+        coords: [[23.7824687, 90.3394271], [23.7722373, 90.3446799], [23.763371, 90.3485603], [23.7566299, 90.3568784], [23.759453, 90.3657041], [23.7600452, 90.3727884], [23.7587738, 90.383091]], 
+        stations: ["Gabtoli Terminal", "Dipnogor", "Dhaka Uddan", "Bosila Mor", "Md.pur Town Hall", "Asad Gate", "KhamarBari"] 
+    },
+    { 
+        name: "Line 1-2", color: "#2bb4af", 
+        coords: [[23.7570437, 90.3614381], [23.7498692, 90.3687486], [23.7414898, 90.3744342], [23.739522, 90.3832524], [23.7323213, 90.3851217], [23.7269436, 90.3863202], [23.7227937, 90.3876023]], 
+        stations: ["Dhanmondi 27", "Bangladesh Medical", "Dhanmondi Lake Road", "City College", "Nilkhet", "Eden College", "Dhakeshwari Bus Stop"] 
+    },
+    { 
+        name: "Line 2-1", color: "#42b37c", 
+        coords: [[23.7943403, 90.4013751], [23.7934372, 90.4097543], [23.7947445, 90.4143608], [23.7976833, 90.42347], [23.798483, 90.4316233]], 
+        stations: ["Kakoli", "Gulshan Lake", "Gulshan 2", "Notun Bazar", "Vatara"] 
+    },
+    { 
+        name: "Line 2-2", color: "#ff5252", 
+        coords: [[23.7947445, 90.4143608], [23.7889071, 90.4166143], [23.7803382, 90.4168658], [23.7730145, 90.415635], [23.7700391, 90.4108024], [23.7713254, 90.4012859], [23.7636858, 90.3999848], [23.757255, 90.398938], [23.7586792, 90.3898838]], 
+        stations: ["Gulshan 2", "Gulshan Central", "Gulshan 1", "Hatirjheel", "Link Road", "NakhalPara", "Love Road", "Shatrasta", "Holycross College"] 
+    },
+    { 
+        name: "Line 3", color: "#ffa726", 
+        coords: [[23.6243533, 90.4990404], [23.6345035, 90.4955303], [23.6440447, 90.4935175], [23.6565969, 90.4892221], [23.6658347, 90.4862089], [23.67522, 90.4828784], [23.6841493, 90.4821295], [23.6934415, 90.4807372], [23.6930387, 90.4728729], [23.6951019, 90.4664142], [23.6993361, 90.4574449], [23.7027976, 90.450396], [23.7061953, 90.4431455], [23.7099788, 90.4346083], [23.7127929, 90.4284097], [23.7224422, 90.4287265], [23.7322496, 90.4285291], [23.7389674, 90.4282371]], 
+        stations: ["Chashara", "Zilla Parishod", "Shibu Market", "Jubo Unnoyon", "Jalkuri", "Rupayan Town", "Mamudpur", "Signboard", "Saddam Market", "Matuail", "Rayerbag", "Shonir Akhra", "Kazla", "Jatrabari", "Saidabad", "Maniknagar", "Mugda Medical", "Bashabo"] 
+    }
+];
+
+function getDistance(p1, p2) {
+    const R = 6371;
+    const dLat = (p2[0] - p1[0]) * Math.PI / 180;
+    const dLon = (p2[1] - p1[1]) * Math.PI / 180;
+    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+              Math.cos(p1[0] * Math.PI / 180) * Math.cos(p2[0] * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+const map = L.map('map', {zoomControl: false, closePopupOnClick: false}).setView([23.72, 90.42], 12);
+L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}').addTo(map);
+
+let trains = [];
+let active = false;
+
+network.forEach((route, idx) => {
+    L.polyline(route.coords, {color: route.color, weight: 6, opacity: 0.6}).addTo(map);
+
+    const stationMarkers = route.coords.map((c, i) => {
+        return L.circleMarker(c, {radius: 5, color: route.color, fillColor: '#fff', fillOpacity: 1, weight: 2})
+            .addTo(map)
+            .bindTooltip(route.stations[i], {className: 'station-tooltip', direction: 'top'});
+    });
+
+    const marker = L.marker(route.coords[0], {
+        icon: L.divIcon({
+            html: `<div style="background:${route.color}; width:18px; height:18px; border:2px solid white; border-radius:50%; box-shadow:0 0 20px ${route.color}"></div>`,
+            className: 'train-marker'
+        })
+    }).addTo(map);
+
+    const div = document.createElement('div');
+    div.className = 'line-stat';
+    div.style.borderLeftColor = route.color;
+    div.innerHTML = `<strong>${route.name}</strong><br><span id="stat-${idx}">Tracking...</span>`;
+    document.getElementById('stats').appendChild(div);
+
+    trains.push({ 
+        marker, routeIdx: idx, currentSegment: 0, pct: 0, 
+        domElement: document.getElementById(`stat-${idx}`), 
+        isWaiting: false, direction: 1, stationMarkers
+    });
+});
+
+function addLog(msg, color) {
+    const log = document.getElementById('log');
+    const e = document.createElement('div');
+    e.style.padding = '8px'; e.style.borderLeft = `4px solid ${color}`;
+    e.style.marginBottom = '6px'; e.style.background = 'rgba(255,255,255,0.03)';
+    e.innerHTML = msg;
+    log.prepend(e);
+    if(log.children.length > 20) log.lastChild.remove();
+}
+
+function animate() {
+    if(!active) return;
+    const visualSpeed = parseFloat(document.getElementById('speedSlider').value);
+    const fixedEtaSpeed = 30; // FIXED at 30km/h for your requirement
+
+    trains.forEach((t) => {
+        if(t.isWaiting) return;
+        const route = network[t.routeIdx];
+        const p1 = route.coords[t.currentSegment];
+        const p2 = route.coords[t.currentSegment + t.direction];
+        const dist = getDistance(p1, p2); 
+        const step = (visualSpeed / 3600) / dist * 0.45; 
+
+        t.pct += step;
+        t.marker.setLatLng([p1[0] + (p2[0] - p1[0]) * t.pct, p1[1] + (p2[1] - p1[1]) * t.pct]);
+
+        if(t.pct >= 1) {
+            t.pct = 0; t.isWaiting = true;
+            const nextIdx = t.currentSegment + t.direction;
+            const station = route.stations[nextIdx];
+            
+            const arrivalMarker = t.stationMarkers[nextIdx];
+            arrivalMarker.bindPopup(`<b style="color:${route.color}">${route.name} - ${station}</b>`, {autoClose: false}).openPopup();
+            
+            const popupWrapper = arrivalMarker.getPopup()._container.querySelector('.leaflet-popup-content-wrapper');
+            popupWrapper.style.borderColor = route.color;
+
+            t.domElement.innerText = `${station}`;
+            
+            if(route.stations[nextIdx + t.direction]) {
+                const nextDist = getDistance(route.coords[nextIdx], route.coords[nextIdx + t.direction]);
+                // ETA calculation based strictly on 30km/h
+                const timeMin = Math.round((nextDist / fixedEtaSpeed) * 60);
+                addLog(`<b>${route.name}</b><br>${station}<br>ETA (30km/h): ${timeMin} min`, route.color);
+            }
+
+            setTimeout(() => {
+                arrivalMarker.closePopup();
+                t.isWaiting = false;
+                t.currentSegment = nextIdx;
+                if (t.currentSegment >= route.coords.length - 1) t.direction = -1;
+                else if (t.currentSegment <= 0) t.direction = 1;
+            }, 2500);
+        }
+    });
+    requestAnimationFrame(animate);
+}
+
+window.onload = () => {
+    setTimeout(() => {
+        active = true;
+        document.getElementById('toggleBtn').innerText = "SYSTEM ACTIVE";
+        document.getElementById('toggleBtn').style.background = "#00ffcc";
+        animate();
+        addLog("SYSTEM ONLINE: 30KM/H CALIBRATION", "#00ffcc");
+    }, 1500);
+};
+
+document.getElementById('toggleBtn').onclick = () => {
+    active = !active;
+    document.getElementById('toggleBtn').innerText = active ? "SYSTEM ACTIVE" : "SYSTEM PAUSED";
+};
+</script>
+</body>
+</html>
